@@ -108,6 +108,10 @@ void draw_title(void) {
     u16 base;
     ClearScreen(SCR_1_PLANE);
     ClearScreen(SCR_2_PLANE);
+    /* Explicitly clear visible area — real hardware may leave garbage */
+    for (ty = 0; ty < 19; ty++)
+        for (tx = 0; tx < 20; tx++)
+            PutTile(SCR_1_PLANE, 0, tx, ty, ' ');
     setup_palettes(); SysSetSystemFont(); install_tiles();
 
     /* Marquee */
@@ -146,15 +150,18 @@ void draw_title(void) {
     else PrintString(SCR_1_PLANE, PAL_ROCK1, 3, 13, "< OLD SCHOOL >");
 
     PrintString(SCR_1_PLANE, PAL_SHIP, 3, 15, "PRESS  A  START");
-    PrintString(SCR_1_PLANE, PAL_DIM, 1, 16, "LR:DIFF U:THR B:WARP");
+    PrintString(SCR_1_PLANE, PAL_DIM, 2, 16, "LR:DIFF  B:SCORES");
     PrintString(SCR_1_PLANE, PAL_DIM, 0, 17, "--------------------");
     PrintString(SCR_1_PLANE, PAL_DIM, 5, 18, "HI:");
     put_score_at(8, 18, high_scores[0]);
 }
 
 void draw_scores(void) {
-    u8 i;
+    u8 i, tx, ty;
     ClearScreen(SCR_1_PLANE);
+    for (ty = 0; ty < 19; ty++)
+        for (tx = 0; tx < 20; tx++)
+            PutTile(SCR_1_PLANE, 0, tx, ty, ' ');
     setup_palettes(); SysSetSystemFont();
     PrintString(SCR_1_PLANE, PAL_SHIP, 3, 1, "HIGH  SCORES");
     PrintString(SCR_1_PLANE, PAL_DIM, 2, 2, "================");
@@ -163,5 +170,5 @@ void draw_scores(void) {
         PutTile(SCR_1_PLANE, PAL_TEXT, 6, 4+i*2, '.');
         put_score_at(8, 4+i*2, high_scores[i]);
     }
-    PrintString(SCR_1_PLANE, PAL_ROCK2, 2, 16, "A:PLAY  OPT:TITLE");
+    PrintString(SCR_1_PLANE, PAL_ROCK2, 3, 16, "A:PLAY  B:TITLE");
 }

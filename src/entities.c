@@ -1,6 +1,8 @@
 /* entities.c — Entity pool with SPRITE PLANE rendering
- * All game entities use hardware sprites for true transparency.
- * Scroll planes reserved for background/HUD.
+ * Hardware fixes:
+ *   - UFO: fixed sprite allocation at 56-63 (prevents overlap)
+ *   - Explosions: max 2 active (prevents scanline sprite overflow)
+ *   - Pixel-based collision with difficulty-scaled hitboxes
  */
 #include "entities.h"
 #include "save.h"
@@ -13,15 +15,29 @@ static u8 drift_timer, thrust_snd_tick;
 static const u8 ship_mask[8] = { 0x0D,0x0F,0x0F,0x0F,0x07,0x0F,0x0F,0x0F };
 static const u8 thrst_mask[8] = { 0x0D,0x0F,0x0F,0x0F,0x07,0x0F,0x0F,0x0F };
 
-/* Sprite allocation: entity index -> base sprite number
- * ent 0 (ship): sprites 0-3  (2x2)
- * ent 1..15:    sprites 4 + (i-1)*4 = 4..63
- * Max 16 entities using sprites (ent 0..15)
+/* ---- Sprite allocation ----
+ * Ship (ent 0):   sprites 0-3    (4 sprites, 2x2)
+ * Ent 1-13:       sprites 4-55   (13 slots x 4 sprites each)
+ * UFO:            sprites 56-63  (8 sprites, 4x2, FIXED)
+ *
+ * UFO always uses sprites 56-63 regardless of entity index.
+ * This prevents overlap with adjacent entity sprite blocks.
  */
-#define SPR_PER_ENT 4
+#define SPR_PER_ENT   4
+#define SPR_UFO_BASE  56
+#define MAX_EXPLOSIONS 2
 
 static u8 ent_spr(u8 i) {
     return i * SPR_PER_ENT;
+}
+
+/* Count active explosions */
+static u8 count_explosions(void) {
+    u8 i, c;
+    c = 0;
+    for (i = 0; i < MAX_ENTS; i++)
+        if (ent_type[i] == ENT_EXPLODE) c++;
+    return c;
 }
 
 /* Sprite palettes (separate from scroll palettes) */
@@ -58,11 +74,12 @@ void init_entities(void) {
 void erase_ent(u8 i) {
     u8 base, s;
     if (i >= 16) return;
-    base = ent_spr(i);
-    for (s = 0; s < SPR_PER_ENT; s++) UnsetSprite(base + s);
-    /* UFO needs 8 sprites */
-    if (ent_type[i] == ENT_UFO && i < 15) {
-        for (s = 0; s < SPR_PER_ENT; s++) UnsetSprite(base + SPR_PER_ENT + s);
+    if (ent_type[i] == ENT_UFO) {
+        /* UFO uses fixed sprites 56-63 */
+        for (s = 0; s < 8; s++) UnsetSprite(SPR_UFO_BASE + s);
+    } else {
+        base = ent_spr(i);
+        for (s = 0; s < SPR_PER_ENT; s++) UnsetSprite(base + s);
     }
 }
 
@@ -71,9 +88,9 @@ void draw_ent(u8 i) {
     u16 tb;
     if (i >= 16) return;
     px = ent_px[i]; py = ent_py[i];
-    base = ent_spr(i);
 
     if (ent_type[i] == ENT_SHIP) {
+        base = ent_spr(i);
         /* Flash during spawn grace */
         if (spawn_grace > 0 && (spawn_grace & 4)) {
             UnsetSprite(base); UnsetSprite(base+1);
@@ -88,30 +105,36 @@ void draw_ent(u8 i) {
         SetSprite(base+2, tb+2, 0, px,   py+8, ent_pal[i]);
         SetSprite(base+3, tb+3, 0, px+8, py+8, ent_pal[i]);
     } else if (ent_type[i] == ENT_UFO) {
+        /* UFO always at sprites 56-63 */
         u8 c, r;
         tb = T_ALIEN;
         for (r = 0; r < 2; r++)
             for (c = 0; c < 4; c++)
-                SetSprite(base + r*4 + c, tb + r*4 + c, 0,
+                SetSprite(SPR_UFO_BASE + r*4 + c, tb + r*4 + c, 0,
                           px + c*8, py + r*8, ent_pal[i]);
     } else if (ent_type[i] == ENT_ROCK_L) {
+        base = ent_spr(i);
         tb = T_ROCK_L;
         SetSprite(base,   tb,   0, px,   py,   ent_pal[i]);
         SetSprite(base+1, tb+1, 0, px+8, py,   ent_pal[i]);
         SetSprite(base+2, tb+2, 0, px,   py+8, ent_pal[i]);
         SetSprite(base+3, tb+3, 0, px+8, py+8, ent_pal[i]);
     } else if (ent_type[i] == ENT_ROCK_M) {
+        base = ent_spr(i);
         SetSprite(base, T_ROCK_M, 0, px, py, ent_pal[i]);
     } else if (ent_type[i] == ENT_ROCK_S) {
+        base = ent_spr(i);
         SetSprite(base, T_ROCK_S, 0, px, py, ent_pal[i]);
     } else if (ent_type[i] == ENT_BULLET) {
+        base = ent_spr(i);
         SetSprite(base, T_BULLET, 0, px, py, ent_pal[i]);
     } else if (ent_type[i] == ENT_USHOT) {
+        base = ent_spr(i);
         SetSprite(base, T_USHOT, 0, px, py, ent_pal[i]);
     } else if (ent_type[i] == ENT_EXPLODE) {
-        /* Expanding burst: 4 sub-sprites move outward over ent_life */
         u8 spread;
         u16 frame;
+        base = ent_spr(i);
         spread = 20 - ent_life[i];
         if (spread > 16) spread = 16;
         frame = T_EXPLODE + (spread >> 2);
@@ -143,12 +166,11 @@ void move_ent(u8 i) {
     if (dy_sub[d]) { if (ent_py[i]<=8) ent_py[i]=151; else ent_py[i]=ent_py[i]-1; }
 }
 
-/* Pixel-based collision with smaller hitboxes */
+/* Pixel-based collision with difficulty-scaled hitboxes */
 u8 check_hit(u8 a, u8 b) {
     u8 ax, ay, bx, by, aw, ah, bw, bh, shrink;
     ax = ent_px[a]; ay = ent_py[a];
     bx = ent_px[b]; by = ent_py[b];
-    /* Sizes in pixels */
     if (ent_type[a] == ENT_SHIP) { aw = 14; ah = 14; }
     else if (ent_type[a] == ENT_UFO) { aw = 30; ah = 14; }
     else if (ent_type[a] == ENT_ROCK_L) { aw = 14; ah = 14; }
@@ -159,29 +181,24 @@ u8 check_hit(u8 a, u8 b) {
     else if (ent_type[b] == ENT_ROCK_L) { bw = 14; bh = 14; }
     else if (ent_type[b] == ENT_ROCK_M) { bw = 7; bh = 7; }
     else { bw = 5; bh = 5; }
-    /* Shrink hitboxes by difficulty */
     shrink = difficulty * 2;
     if (aw > shrink + 4) { ax = ax + shrink; aw = aw - shrink - shrink; }
     if (ah > shrink + 4) { ay = ay + shrink; ah = ah - shrink - shrink; }
     if (bw > shrink + 4) { bx = bx + shrink; bw = bw - shrink - shrink; }
     if (bh > shrink + 4) { by = by + shrink; bh = bh - shrink - shrink; }
-    /* AABB overlap */
     if (ax + aw <= bx || bx + bw <= ax) return 0;
     if (ay + ah <= by || by + bh <= ay) return 0;
     return 1;
 }
 
-
 /* ---- Ship movement with momentum/drift ---- */
 void move_ship(void) {
-    /* Thrust: set drift velocity to facing direction */
     if (thrusting) {
         ship_vx_add = dx_add[ship_dir];
         ship_vx_sub = dx_sub[ship_dir];
         ship_vy_add = dy_add[ship_dir];
         ship_vy_sub = dy_sub[ship_dir];
     }
-    /* Apply drift */
     drift_timer++;
     if (drift_timer >= 3) {
         drift_timer = 0;
@@ -196,7 +213,7 @@ void move_ship(void) {
 
 void spawn_rock(u8 type, u8 px, u8 py) {
     u8 idx;
-    idx = find_free(); if (idx == 255 || idx >= 16) return;
+    idx = find_free(); if (idx == 255 || idx >= 14) return;
     ent_type[idx] = type; ent_px[idx] = px; ent_py[idx] = py;
     ent_dir[idx] = cheap_rand(8); ent_tick[idx] = 0;
     ent_otx[idx] = 255; ent_oty[idx] = 255; ent_life[idx] = 0;
@@ -205,21 +222,8 @@ void spawn_rock(u8 type, u8 px, u8 py) {
     else { ent_spd[idx] = 3; ent_pal[idx] = PAL_ROCK3; }
 }
 
-/* Spawn explosion effect at position */
-void spawn_explosion(u8 px, u8 py, u8 pal) {
-    u8 idx;
-    idx = find_free(); if (idx == 255 || idx >= 16) return;
-    ent_type[idx] = ENT_EXPLODE;
-    ent_px[idx] = px; ent_py[idx] = py;
-    ent_life[idx] = 20; ent_pal[idx] = pal;
-    ent_spd[idx] = 1; ent_tick[idx] = 0;
-    ent_dir[idx] = 0;
-    ent_otx[idx] = 255; ent_oty[idx] = 255;
-}
-
 void spawn_wave(void) {
     u8 count, i;
-    /* Fewer rocks early, scales with wave */
     if (difficulty == 0) count = 2 + wave;
     else if (difficulty == 1) count = 3 + wave;
     else count = 4 + wave;
@@ -239,7 +243,8 @@ void destroy_rock(u8 idx) {
     else if (t == ENT_ROCK_M) score = score + 50;
     else score = score + 100;
     erase_ent(idx); ent_type[idx] = ENT_NONE;
-    spawn_explosion(px, py, PAL_ROCK1);
+    /* Limit explosions to prevent scanline sprite overflow */
+    if (count_explosions() < MAX_EXPLOSIONS) spawn_explosion(px, py, PAL_ROCK1);
     if (t == ENT_ROCK_L) { spawn_rock(ENT_ROCK_M, px+4, py); spawn_rock(ENT_ROCK_M, px, py+4); }
     else if (t == ENT_ROCK_M) { spawn_rock(ENT_ROCK_S, px+2, py); spawn_rock(ENT_ROCK_S, px, py+2); }
 }
@@ -251,11 +256,24 @@ u8 count_rocks(void) {
     return c;
 }
 
+/* Spawn explosion effect at position */
+void spawn_explosion(u8 px, u8 py, u8 pal) {
+    u8 idx;
+    if (count_explosions() >= MAX_EXPLOSIONS) return;
+    idx = find_free(); if (idx == 255 || idx >= 14) return;
+    ent_type[idx] = ENT_EXPLODE;
+    ent_px[idx] = px; ent_py[idx] = py;
+    ent_life[idx] = 20; ent_pal[idx] = pal;
+    ent_spd[idx] = 1; ent_tick[idx] = 0;
+    ent_dir[idx] = 0;
+    ent_otx[idx] = 255; ent_oty[idx] = 255;
+}
+
 /* ---- Bullets ---- */
 
 void fire_bullet(void) {
     u8 idx;
-    idx = find_free(); if (idx == 255 || idx >= 16) return;
+    idx = find_free(); if (idx == 255 || idx >= 14) return;
     ent_type[idx] = ENT_BULLET;
     ent_px[idx] = ent_px[0]; ent_py[idx] = ent_py[0];
     ent_dir[idx] = ship_dir;
@@ -269,7 +287,7 @@ void fire_bullet(void) {
 void spawn_ufo(void) {
     u8 idx, side;
     if (ufo_active) return;
-    idx = find_free(); if (idx == 255 || idx >= 15) return;
+    idx = find_free(); if (idx == 255 || idx >= 14) return;
     ufo_active = 1; ufo_idx = idx; ufo_fire_tmr = UFO_FIRE_RATE;
     ent_type[idx] = ENT_UFO; ent_pal[idx] = PAL_UFO;
     ent_tick[idx] = 0; ent_otx[idx] = 255; ent_oty[idx] = 255;
@@ -282,7 +300,7 @@ void spawn_ufo(void) {
 static void ufo_fire(void) {
     u8 idx, aim_dir;
     if (!ufo_active || !alive) return;
-    idx = find_free(); if (idx == 255 || idx >= 16) return;
+    idx = find_free(); if (idx == 255 || idx >= 14) return;
     ent_type[idx] = ENT_USHOT;
     ent_px[idx] = ent_px[ufo_idx]; ent_py[idx] = ent_py[ufo_idx];
     ent_spd[idx] = 2; ent_tick[idx] = 0;
@@ -328,11 +346,11 @@ void update_ufo(void) {
 
 static void do_game_over(void) {
     game_over = 1; state = STATE_OVER;
-    spawn_explosion(ent_px[0], ent_py[0], PAL_SHIP);
+    if (count_explosions() < MAX_EXPLOSIONS) spawn_explosion(ent_px[0], ent_py[0], PAL_SHIP);
     insert_high_score(score); save_high_scores();
     PlaySound(SND_EXPLODE);
     PrintString(SCR_1_PLANE, PAL_SHIP, 4, 9, "GAME OVER!");
-    PrintString(SCR_1_PLANE, PAL_TEXT, 2, 11, "A:RETRY OPT:SCORES");
+    PrintString(SCR_1_PLANE, PAL_TEXT, 2, 11, "A:RETRY  B:SCORES");
     skip = 30;
 }
 

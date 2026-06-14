@@ -48,8 +48,12 @@ static void clear_sprites(void) {
 }
 
 static void game_start(void) {
-    u8 i;
+    u8 i, x;
     ClearScreen(SCR_1_PLANE);
+    /* Explicit clear for real hardware */
+    for (i = 0; i < 19; i++)
+        for (x = 0; x < 20; x++)
+            PutTile(SCR_1_PLANE, 0, x, i, ' ');
     setup_palettes(); SysSetSystemFont(); install_tiles();
     init_entities();
 
@@ -152,6 +156,7 @@ static void game_update(void) {
             if (ent_type[i]!=ENT_BULLET) continue;
             if (check_hit(i, ufo_idx)) {
                 erase_ent(i); ent_type[i]=ENT_NONE;
+                spawn_explosion(ent_px[ufo_idx], ent_py[ufo_idx], PAL_UFO);
                 erase_ent(ufo_idx); ent_type[ufo_idx]=ENT_NONE;
                 score=score+200; ufo_active=0; ufo_timer=60+cheap_rand(80);
                 PlaySound(SND_EXPLODE);
@@ -170,7 +175,7 @@ static void game_update(void) {
                 if (lives==0) { game_over=1; state=STATE_OVER;
                     insert_high_score(score); save_high_scores();
                     PrintString(SCR_1_PLANE, PAL_SHIP, 4, 9, "GAME OVER!");
-                    PrintString(SCR_1_PLANE, PAL_TEXT, 2, 11, "A:RETRY OPT:SCORES");
+                    PrintString(SCR_1_PLANE, PAL_TEXT, 2, 11, "A:RETRY  B:SCORES");
                     skip=30; }
                 break;
             }
@@ -188,7 +193,7 @@ static void game_update(void) {
             if (lives==0) { game_over=1; state=STATE_OVER;
                 insert_high_score(score); save_high_scores();
                 PrintString(SCR_1_PLANE, PAL_SHIP, 4, 9, "GAME OVER!");
-                PrintString(SCR_1_PLANE, PAL_TEXT, 2, 11, "A:RETRY OPT:SCORES");
+                PrintString(SCR_1_PLANE, PAL_TEXT, 2, 11, "A:RETRY  B:SCORES");
                 skip=30; }
         }
     }
@@ -205,7 +210,7 @@ static void game_update(void) {
                 if (lives==0) { game_over=1; state=STATE_OVER;
                     insert_high_score(score); save_high_scores();
                     PrintString(SCR_1_PLANE, PAL_SHIP, 4, 9, "GAME OVER!");
-                    PrintString(SCR_1_PLANE, PAL_TEXT, 2, 11, "A:RETRY OPT:SCORES");
+                    PrintString(SCR_1_PLANE, PAL_TEXT, 2, 11, "A:RETRY  B:SCORES");
                     skip=30; }
                 break;
             }
@@ -253,15 +258,15 @@ void main(void) {
                 if (difficulty < 2) { difficulty = difficulty + 1; draw_title(); }
             }
             if (pad_press & J_A) { clear_sprites(); state=STATE_GAME; skip=10; game_start(); }
-            if (pad_press & J_OPTION) { clear_sprites(); state=STATE_SCORES; skip=10; draw_scores(); }
+            if ((pad_press & J_B) && konami_pos == 0) { clear_sprites(); state=STATE_SCORES; skip=10; draw_scores(); }
         } else if (state==STATE_GAME) {
             game_update();
         } else if (state==STATE_OVER) {
             if (pad_press & J_A) { clear_sprites(); state=STATE_GAME; skip=10; game_start(); }
-            if (pad_press & J_OPTION) { clear_sprites(); state=STATE_SCORES; skip=10; draw_scores(); }
+            if (pad_press & J_B) { clear_sprites(); state=STATE_SCORES; skip=10; draw_scores(); }
         } else if (state==STATE_SCORES) {
             if (pad_press & J_A) { clear_sprites(); state=STATE_GAME; skip=10; game_start(); }
-            if (pad_press & J_OPTION) { clear_sprites(); state=STATE_TITLE; skip=10; draw_title(); }
+            if (pad_press & J_B) { clear_sprites(); state=STATE_TITLE; skip=10; draw_title(); }
         }
     }
 }

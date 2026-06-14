@@ -11,6 +11,13 @@ static const SOUNDEFFECT game_sounds[] = {
 };
 
 void sound_init(void) {
+    /* Real hardware Z80 needs time to initialize */
+    WaitVsync();
+    WaitVsync();
     InstallSoundDriver();
+    WaitVsync();
+    WaitVsync();
+    WaitVsync();
     InstallSounds(game_sounds, 6);
+    WaitVsync();
 }
