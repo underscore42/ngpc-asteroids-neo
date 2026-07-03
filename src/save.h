@@ -1,4 +1,4 @@
-/* save.h — Flash high score save */
+/* save.h — Flash high score persistence */
 #ifndef SAVE_H
 #define SAVE_H
 

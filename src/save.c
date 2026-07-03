@@ -1,52 +1,61 @@
-/* save.c — Flash high score save
- * Framework's GetSavedData checks for MAGIC_NB = 0xCAFEBABE as first u32.
- * Our save buffer must start with that exact value or reads return zeros.
+/* save.c — High score save using flash.c module (SaveGame/LoadGame)
+ * Uses gamedata[256] global buffer declared in flash.c
+ * Save address: 0x1FA000 (block 0x21 for 16Mb carts)
  */
 #include "save.h"
+#include "flash.h"
 
-/* Framework magic: 0xCAFEBABE as u32 = low u16 0xBABE, high u16 0xCAFE */
-#define MAGIC_LO 0xBABE
-#define MAGIC_HI 0xCAFE
-static u16 save_buf[16];
+/* gamedata[] is extern u32[256] in flash.h */
+
+#define SCORE_MAGIC_HI  0xA542
+#define SCORE_MAGIC_LO  0x1337
 
 void load_high_scores(void) {
+    u16 *gd;
     u8 i;
-    for (i = 0; i < 10; i++) WaitVsync();
+    for (i = 0; i < 5; i++) WaitVsync();
 
-    GetSavedData((void*)save_buf);
-    /* Framework fills save_buf if magic matches, zeros if not */
-    /* Our data starts at offset 2 (after the 4-byte magic) */
-    if (save_buf[0] == MAGIC_LO && save_buf[1] == MAGIC_HI) {
-        /* Valid save — scores at save_buf[2..6] */
-        high_scores[0] = save_buf[2];
-        high_scores[1] = save_buf[3];
-        high_scores[2] = save_buf[4];
-        high_scores[3] = save_buf[5];
-        high_scores[4] = save_buf[6];
-    } else {
-        /* No valid save or first run */
-        high_scores[0] = 1000;
-        high_scores[1] = 800;
-        high_scores[2] = 600;
-        high_scores[3] = 400;
-        high_scores[4] = 200;
+    if (existsGameData()) {
+        LoadGame();
+        /* gamedata[0] = MAGIC_NB (0xCAFEBABE), our data starts at [1] */
+        gd = (u16*)&gamedata[1];
+        if (gd[0] == SCORE_MAGIC_HI && gd[1] == SCORE_MAGIC_LO) {
+            high_scores[0] = gd[2];
+            high_scores[1] = gd[3];
+            high_scores[2] = gd[4];
+            high_scores[3] = gd[5];
+            high_scores[4] = gd[6];
+            return;
+        }
     }
+
+    /* No valid save */
+    high_scores[0] = 1000;
+    high_scores[1] = 800;
+    high_scores[2] = 600;
+    high_scores[3] = 400;
+    high_scores[4] = 200;
 }
 
 void save_high_scores(void) {
+    u16 *gd;
     u8 i;
-    /* First u32 must be 0xCAFEBABE for framework to recognize it */
-    save_buf[0] = MAGIC_LO;
-    save_buf[1] = MAGIC_HI;
-    save_buf[2] = high_scores[0];
-    save_buf[3] = high_scores[1];
-    save_buf[4] = high_scores[2];
-    save_buf[5] = high_scores[3];
-    save_buf[6] = high_scores[4];
-    for (i = 7; i < 16; i++) save_buf[i] = 0;
+
+    /* Init gamedata buffer — sets gamedata[0] = MAGIC_NB, rest = 0 */
+    InitFlash();
+
+    /* Write our data after the magic */
+    gd = (u16*)&gamedata[1];
+    gd[0] = SCORE_MAGIC_HI;
+    gd[1] = SCORE_MAGIC_LO;
+    gd[2] = high_scores[0];
+    gd[3] = high_scores[1];
+    gd[4] = high_scores[2];
+    gd[5] = high_scores[3];
+    gd[6] = high_scores[4];
 
     WaitVsync();
-    Flash((void*)save_buf);
+    SaveGame((void*)gamedata);
     WaitVsync();
     WaitVsync();
 }
