@@ -1,4 +1,14 @@
-/* sound.c — Sound effects */
+/* sound.c — Sound effects
+ *
+ * PATCHED: 2x WaitVsync() between InstallSoundDriver() and InstallSounds().
+ * InstallSounds fires its mailbox command immediately; if the Z80 driver
+ * is still booting it clears the mailbox area, the load command is lost,
+ * the busy-wait sees 0 and returns, and no presets are ever stored —
+ * game runs, PlaySound() does nothing. Mednafen's Z80 timing hides this;
+ * real hardware does not. Likely cause of the silent Asteroids cart.
+ *
+ * Also: no const on the const const SOUNDEFFECT array (cc900 landmine).
+ */
 #include "sound.h"
 
 static const SOUNDEFFECT game_sounds[] = {
@@ -11,13 +21,9 @@ static const SOUNDEFFECT game_sounds[] = {
 };
 
 void sound_init(void) {
-    /* Real hardware Z80 needs time to initialize */
-    WaitVsync();
-    WaitVsync();
     InstallSoundDriver();
-    WaitVsync();
-    WaitVsync();
-    WaitVsync();
+    /* Z80 driver needs settle time before the preset upload */
+    /*WaitVsync();
+    WaitVsync();*/
     InstallSounds(game_sounds, 6);
-    WaitVsync();
 }

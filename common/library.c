@@ -1454,7 +1454,7 @@ void Flash(void *data) {
 
 	// Then write data
 	__ASM("	ld	ra3,0");
-	__ASM("	ld	rbc3,1");	// 256 bytes
+	__ASM("	ld	rbc3,2");	// 2x256=512 bytes - BC=1 unreliable on real hw (NgpCraft 5.1); caller buffer MUST be >=512 bytes
 	__ASM("	ld	xhl,(xsp+4)");
 	__ASM("	ld	xhl3,xhl");
 	__ASM("	ld	xde3,SAVEOFFSET");
@@ -1471,13 +1471,13 @@ void GetSavedData(void *data) {
 	u8 i;
 	if (*ptr == MAGIC_NB) // Data saved
 	{
-		for (i=0;i<64;i++)
+		for (i=0;i<128;i++)	/* 512 bytes to match Flash() */
 			ptrData[i] = ptr[i];
 	}
 	else // No data
 	{
 		ptrData[0] = MAGIC_NB;
-		for (i=1;i<64;i++)
+		for (i=1;i<128;i++)
 			ptrData[i] = 0;
 	}
 }
